@@ -1,120 +1,104 @@
+# Courtside — NBA & Football Analytics and Predictions
 
-# NBA Betting Analysis UI
+Courtside is a sports analytics web app that predicts **NBA player/team stats** and **football match outcomes** across 10 major club leagues. Instead of asking an AI chatbot to guess scores from scratch, every prediction starts with a real math/statistical model built from actual match and box-score history, and uses AI only to check for breaking news (like injuries or lineup changes) within strict limits.
 
-A full-stack NBA stats and prediction tool. The original UI design is available at https://www.figma.com/design/hPjKs85O2aM9ZPjLJYYiKj/NBA-Betting-Analysis-UI.
+---
 
-## Stack
+## What It Does
 
-- **Frontend:** React + Vite + TypeScript, gated behind Supabase Auth (email/password login)
-- **Backend:** FastAPI (Python), hosted on Render
-- **Database:** Supabase (PostgreSQL) — player game logs, player profiles, and team rosters
-- **AI:** Statistical models + Gemini 2.5 Flash refinement
+### 🏀 NBA (Players & Teams)
+- **Player Stat Projections:** Search any NBA player to see their recent game logs, season averages, next scheduled game (automatically converted to your local time zone), and projected **Points, Assists, Rebounds, 3-Pointers, Steals, and Blocks** with expected low–high ranges.
+- **Team Projections:** Browse all 30 NBA teams, view current rosters, and generate team-level score and stat projections for their next matchup.
+- **News-Aware AI Check:** Before finalizing a prediction, the backend checks recent news (injuries, minutes restrictions, rest) and can nudge the statistical model's numbers slightly—never inventing numbers on its own.
 
-## Prediction engines
+### ⚽ Football (10 Club Competitions)
+Covers **Premier League (`PL`), Champions League (`CL`), La Liga (`PD`), Serie A (`SA`), Bundesliga (`BL1`), Ligue 1 (`FL1`), Eredivisie (`DED`), Primeira Liga (`PPL`), Championship (`ELC`),** and **Brasileirão (`BSA`)**.
+- **Predictions Tab (Home):** Displays upcoming fixtures with:
+  - **1X2 Win/Draw/Loss probabilities** (Home Win, Draw, Away Win)
+  - **Predicted scoreline** aligned with the favored outcome
+  - **3 Picks per match** (2 low-risk + 1 high-risk) across Double Chance (`1X`, `12`, `X2`), Both Teams to Score (`GG`, `NG`), and `Over/Under` goal lines
+  - Click any match card to open the **Match Analysis** popup (Expected Goals `xG`, confidence, recent form, head-to-head history, and injury notes)
+- **Results Tab:** View past finished matches by competition, and click any match for its full breakdown.
+- **Top Scorers, Top Assists, Browse & Player Search:** Explore league tables, team squads, and individual player scoring/assist rates.
 
-### NBA (players and teams)
+### Built-In UX Details
+- **Live Score Ticker:** Shows recent/live NBA scores when on the NBA tab and Football scores when on the Football tab.
+- **Local Time Zones:** Game dates and kickoff/tip-off times automatically adjust to your device's local time zone.
+- **Mobile & Device Back Button:** Navigating tabs, teams, players, or match popups updates browser history so pressing Back on your phone or browser goes back one screen instead of closing the app.
 
-Predictions are anchored by a statistical model (`nba_prediction_model.py`), not LLM guesswork:
+---
 
-1. Exponentially weighted recent form (last 10 games) blended with season baseline
-2. Opponent defensive adjustment — how much the next opponent allows in each stat vs the league average, computed from the game logs
-3. Home/away split adjustment (dampened)
-4. Back-to-back fatigue discount
-5. Prediction intervals from the player's own game-to-game volatility
+## Tech Stack
 
-Before refinement, a Google-Search-grounded Gemini call (`gemini_context.py`) researches what the game logs cannot show: injury report status, minutes restrictions, role changes, and key opponent absences. The findings are injected into the refinement prompt with an **evidence-gated clamp**: Gemini may move numbers ±15% on judgement alone, and up to ±30% only when it cites a concrete, dated news item. If the news lists the player as OUT or QUESTIONABLE, the response carries a `player_status` flag the UI surfaces as a warning banner (the projection itself stays conditional on him playing). If Gemini is unavailable, the model's numbers are returned directly — the endpoint never fails because of the LLM.
+- **Frontend:** React, TypeScript, Vite, Tailwind CSS, and Radix UI, gated behind **Supabase Auth** (email/password login).
+- **Backend:** Python **FastAPI** (`nba_server.py` mounts `football_server.py` so everything runs in one service).
+- **Database:** **Supabase (PostgreSQL)** — read via direct Postgres (`db_loader.py` using `DATABASE_URL`) for fast loads, with Supabase REST API fallback.
+- **AI Layer:** Google **Gemini** (`gemini_context.py`) with Google Search grounding for injury/news checks.
 
-### Football (10 club competitions)
+---
 
-Like the NBA side, football data is ingested once into Supabase and served from an in-memory cache — the deployed backend never calls football-data.org itself, which avoids the free tier's 10 requests/minute limit under real traffic. (Earlier versions of this app called the API live per request for World Cup fixtures only; that's been replaced with this DB-backed, multi-league design.)
+## Running Locally
 
-`football_prediction_model.py` implements a time-decayed Poisson model with the Dixon-Coles low-score correction — the same family of model bookmakers use to seed football odds. Club competitions have no equivalent to the decades of international history a national-team model could lean on, so each team's attack/defense strength is estimated purely from matches ingested into our own database (recent games weighted more, shrunk toward a neutral baseline on small samples) rather than an external rating. Every market is derived from the resulting score matrix.
-
-| Endpoint | Description |
-|---|---|
-| `GET /reload` | Dynamically reloads NBA game logs, profiles, and rosters from Supabase into memory |
-| `GET /football/reload` | Dynamically reloads all football database tables from Supabase into memory |
-| `GET /football/competitions` | The 10 ingested competitions |
-| `GET /football/competitions/{code}/teams` | Teams in a competition |
-| `GET /football/all-teams` | Every team across all 10 competitions |
-| `GET /football/players/search?name=` | Player search across all leagues |
-| `GET /football/teams/{id}/squad` | Team squad |
-| `GET /football/teams/{id}?competition_code=` | Recent form, season stats, next match |
-| `POST /football/predict/team` | AI-refined prediction: goals for/against, clean sheet %, win/draw/loss |
-| `GET /football/player/{id}` | Player season stats |
-| `POST /football/predict/player` | AI-refined prediction: goals/assists for the player's next match |
-
-**Data pipeline.** `football_refresh.py` (run manually via `python football_refresh.py`) pulls all 10 free-tier club competitions — Premier League, Bundesliga, Serie A, La Liga, Ligue 1, Champions League, Eredivisie, Primeira Liga, Championship, and Brasileirão — into Supabase: competitions, teams, a full season of matches per competition, standings, and scorer/assist stats. For competitions where squads are restricted under the free API tier, `football_espn_squads.py` (`python football_espn_squads.py`) backfills full rosters from ESPN's public site API, matching player names to reuse IDs and generate synthetic IDs for defenders/keepers. Every football-data.org call goes through a sliding-window throttle capped at 9 requests/minute; a full run is roughly 25-35 minutes. Every upsert is keyed on IDs so re-running is safe.
-
-If the `DEPLOYED_BACKEND_URL` environment variable is set, these scripts automatically hit the backend's `/football/reload` endpoint to reload the memory cache dynamically without a restart. Additionally, football squads are served via a dynamic cache-aside layer with a 5-minute TTL: on cache miss or expiration, the backend queries Supabase specifically for that team (with safe fallback to startup cache if the DB is down), allowing updates to propagate automatically within 5 minutes without site redeployments.
-
-Same evidence-gated clamp as the NBA side: Gemini may refine the model's goal/assist numbers by ±15% on judgement alone, up to ±30% only when grounded news backs the move — win/draw/loss and clean-sheet probabilities always come straight from the statistical model, never from the LLM.
-
-## Running locally
-
+### 1. Frontend
 ```bash
-# Frontend
-npm i
+npm install
 npm run dev
+```
 
-# Backend
+### 2. Backend
+```bash
 pip install -r requirements.txt
 uvicorn nba_server:app --reload
 ```
+*(For running only the football API on port `8001` locally, you can also run `uvicorn football_server:app --port 8001 --reload`.)*
 
-## Environment variables (backend)
+---
 
-| Variable | Description |
+## Environment Variables
+
+### Backend (`.env`)
+| Variable | Purpose |
 |---|---|
-| `SUPABASE_URL` | Supabase project URL |
-| `SUPABASE_SERVICE_KEY` | Supabase service role key |
-| `GEMINI_API` | Gemini API key |
-| `FOOTBALL_API_KEY` | football-data.org API key — only needed locally by `football_refresh.py`; the deployed backend reads exclusively from Supabase |
-| `DEPLOYED_BACKEND_URL` | (Optional) URL of the deployed backend (e.g., `https://nba-ai.onrender.com`), used by local data ingestion scripts to trigger dynamic cache reloads on the fly |
-| `ALLOWED_ORIGINS` | Comma-separated list of allowed CORS origins |
+| `SUPABASE_URL` | Your Supabase project URL |
+| `SUPABASE_SERVICE_KEY` | Supabase service role key (for server reads & refresh scripts) |
+| `DATABASE_URL` | Direct PostgreSQL connection string (speeds up startup & squad loads) |
+| `GEMINI_API` | Google Gemini API key for news/injury refinement (optional; falls back to pure math if missing) |
+| `FOOTBALL_API_KEY` | `football-data.org` API key (only needed locally when running `football_refresh.py`) |
+| `REFRESH_TOKEN` | Secret token protecting `POST /footballrefresh` cron endpoint |
+| `DEPLOYED_BACKEND_URL` | Optional URL of your live backend so local refresh scripts trigger `/reload` automatically |
+| `ALLOWED_ORIGINS` | Comma-separated frontend URLs allowed by CORS |
 
-If `SUPABASE_URL` is not set, `nba_server.py` falls back to `nba_player_game_logs.csv` for local development.
+*If `SUPABASE_URL` is not set locally, `nba_server.py` falls back to `nba_player_game_logs.csv`.*
 
-## Environment variables (frontend)
-
-| Variable | Description |
+### Frontend (`.env`)
+| Variable | Purpose |
 |---|---|
-| `VITE_API_URL` | Backend URL, baked into the JS bundle at build time |
-| `VITE_FOOTBALL_API_URL` | Football API base URL — defaults to `http://127.0.0.1:8001` for local dev against `football_server.py` |
-| `VITE_SUPABASE_URL` | Supabase project URL, used by the frontend Supabase Auth client |
-| `VITE_SUPABASE_ANON` | Supabase anon/public key, used for login/signup |
+| `VITE_API_URL` | Backend API base URL |
+| `VITE_FOOTBALL_API_URL` | Optional separate football API URL during local development |
+| `VITE_SUPABASE_URL` | Supabase project URL for user login |
+| `VITE_SUPABASE_ANON` | Supabase public anon key for user login |
 
-## Data refresh (NBA)
+---
 
-_For football, see `football_refresh.py` under **Prediction engines → Football** above — same idea, different script._
+## Refreshing Data
 
-Game logs are **not** refreshed automatically in production. `stats.nba.com` blocks requests from Render's datacenter IPs, so the in-process APScheduler job (still wired up as a fallback, cron `09:00 UTC`) fails on every real deploy. The backend only ever reads from Supabase — it never fetches game data itself in production.
+The live backend is a **pure reader**—it reads from Supabase and never scrapes live sports sites during user requests. Data is updated using these scripts:
 
-The real pipeline is `nba_refresh.py`, run manually from a local machine:
-
-- Scrapes ESPN's public scoreboard + box-score endpoints (no API key, no IP restrictions) for every day since the last known game date — or since October 1st if the table is empty or a new season just rolled over
-- Resolves and upserts player profiles (height/weight/position/jersey/age via `nba_api`'s `CommonPlayerInfo`) and team rosters (via `CommonTeamRoster`) for any newly-seen players
-- Upserts everything into Supabase in batches of 500, keyed on `(player_id, game_id)`. Old rosters are deleted prior to upserts to avoid duplicate or stale player entries.
-- If the `DEPLOYED_BACKEND_URL` environment variable is configured, the script automatically triggers a `GET /reload` request to reload the in-memory dataframe cache on the live backend, meaning new rows are picked up instantly without a redeploy or server restart. Additionally, team rosters are served via a dynamic cache-aside layer with a 5-minute TTL: on cache miss or expiration, the backend queries Supabase specifically for that team's roster (falling back to startup cache on failures), allowing updates to propagate to the website within 5 minutes without manual reloads or restarts.
-
-```bash
-python nba_refresh.py
-```
-
-`nba_espn_squads.py` is a companion script that refreshes just team rosters from ESPN (`python nba_espn_squads.py --team BOS`, or all teams by default) — handy for picking up trades/signings between full game-log refreshes. It also clears the old rosters in Supabase prior to updates.
-
-### Season handling
-
-- The current season is derived automatically from today's date — no hardcoded season strings
-- **Offseason (July–September):** the refresh job is skipped entirely
-- **Season rollover (October):** old Supabase data is cleared and the new season starts fresh from October 1
-
-### Keeping Render awake
-
-Render's free tier spins down after 15 minutes of inactivity, which would kill the scheduler. A cron job on [cron-job.org](https://cron-job.org) pings the backend every **14 minutes** to keep it alive.
-
-| Field | Value |
+| Script / Endpoint | What It Updates |
 |---|---|
-| URL | `https://nba-ai.onrender.com` |
-| Method | GET |
-| Schedule | Every 14 minutes |
+| `python nba_refresh.py` | Fetches NBA box scores, player profiles, and rosters from ESPN/NBA and upserts to Supabase, then calls `/reload` |
+| `python nba_schedule_refresh.py` | Refreshes the NBA season schedule (`nba_schedule`) with UTC tip-off times |
+| `python nba_espn_squads.py` | Refreshes NBA team rosters from ESPN (useful after trades/signings) |
+| `python football_refresh.py` | Pulls competitions, teams, matches, standings, and scorers for all 10 leagues from `football-data.org` (~5–9 min with `--skip-squads`, ~25–35 min with squads), then calls `/football/reload` |
+| `python football_espn_squads.py` | Backfills full football team squads from ESPN's public API |
+| `POST /footballrefresh?skip_squads=true` | Remote cronjob endpoint (requires `X-Refresh-Token` header) to refresh football scores/matches in the background |
+
+---
+
+## Backtesting & Accuracy Reports
+
+Both statistical models have been tested using strict chronological **walk-forward backtests** (only using past games to predict future games—zero future data leakage):
+- **NBA Backtest:** [backtest.py](backtest.py) & [backtest_report.md](backtest_report.md)
+- **Football Backtest:** [football_backtest.py](football_backtest.py) & [football_backtest_report.md](football_backtest_report.md)
+- **Architecture Deep Dive:** [HOW_IT_WORKS.md](HOW_IT_WORKS.md)
+- **Pipeline Docs:** [docs/workflow.md](docs/workflow.md) & [docs/refresh.md](docs/refresh.md)
